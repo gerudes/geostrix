@@ -42,6 +42,7 @@ jobs:
           python -m venv venv
           venv/bin/python -m pip install -r requirements.txt -c constraints.txt pyinstaller
           venv/bin/python -m pip check
+          venv/bin/python -c 'from app.jobs import total_ram_bytes, available_ram_bytes; assert 0 < available_ram_bytes() <= total_ram_bytes()'
           venv/bin/python tests/test_potential.py
       - name: Freeze native engine
         # As in linux.yml, the Windows antivirus bootloader rule does not apply.
@@ -64,8 +65,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           exe="$app/Contents/MacOS/GeoStrix"
           engine="$app/Contents/Resources/python-sidecar/geostrix-sidecar/geostrix-sidecar"
-          lipo -verify_arch arm64 "$exe"
-          lipo -verify_arch arm64 "$engine"
+          lipo "$exe" -verify_arch arm64
+          lipo "$engine" -verify_arch arm64
           export GEOSTRIX_SIDECAR_TOKEN="$(python -c 'import secrets; print(secrets.token_hex())')"
           "$engine" &
           pid=$!

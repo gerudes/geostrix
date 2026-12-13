@@ -48,7 +48,10 @@ function mcpConfigEntry({ platform = process.platform, packaged = false, resourc
     const script = packaged ? join(resourcesPath, "mcp-bridge.ps1") : join(appPath, "electron", "mcp-bridge.ps1");
     return { command: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], env: { GEOSTRIX_USER_DATA: userData }, copy: [] };
   }
-  if ((platform === "linux" || platform === "darwin") && packaged) {
+  if (platform === "darwin" && packaged) {
+    return { command: execPath, args: ["--mcp-bridge"], env: {}, copy: [] };
+  }
+  if (platform === "linux" && packaged) {
     const dir = join(userData, "mcp-bridge");
     return {
       command: "node", args: [join(dir, "mcpBridgeCli.js")], env: { GEOSTRIX_USER_DATA: userData },

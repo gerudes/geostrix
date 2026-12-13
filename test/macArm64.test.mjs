@@ -18,3 +18,9 @@ test("Mac lists home and mounted volumes, tolerating denied access", () => {
   } }), [opts.home, "/", "/Volumes/Поле 1"]);
   assert.deepEqual(paths.driveRoots({ ...opts, readdir: () => { throw Error("denied"); } }), [opts.home, "/"]);
 });
+
+test("Mac bridge runs inside the app without a separate Node install", () => {
+  const execPath = "/Applications/GeoStrix.app/Contents/MacOS/GeoStrix";
+  assert.deepEqual(paths.mcpConfigEntry({ platform: "darwin", packaged: true, execPath }),
+    { command: execPath, args: ["--mcp-bridge"], env: {}, copy: [] });
+});

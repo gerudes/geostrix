@@ -62,6 +62,14 @@ const isDev = !app.isPackaged && process.env.NODE_ENV === "development";
   if (refused.length) { dialog.showErrorBox("GeoStrix", `GeoStrix was started with options it does not accept: ${refused.join(" ")}\n\nStart it from its normal shortcut.`); app.exit(1); }
 }
 
+// macOS GUI executables inherit pipes. Use only the bundled bridge, with
+// RunAsNode still disabled and before acquiring the GUI instance lock.
+if (process.platform === "darwin" && app.isPackaged && process.argv.includes("--mcp-bridge")) {
+  app.dock?.hide();
+  require("./mcpBridge.js").run({ userDataDir: app.getPath("userData"), exit: code => app.exit(code) });
+  return;
+}
+
 let mainWindow = null;
 const { maxSectionWindows, maxSectionTabs } = require("./sectionCap.js"); // TASKS.csv #1276, #1303
 let pySidecar = null; // Python FastAPI sidecar process (optional — see startPythonSidecar below)

@@ -35,6 +35,9 @@ WARM_MARGIN_S = min(15.0, WARM_IDLE_S / 3)  # the parent reuses a warm worker on
 
 
 def total_ram_bytes():
+    if sys.platform == "darwin":
+        import psutil
+        return int(psutil.virtual_memory().total)
     try:
         if sys.platform == "win32":
             class MEMORYSTATUSEX(ctypes.Structure):
@@ -53,6 +56,11 @@ def total_ram_bytes():
 
 
 def available_ram_bytes():
+    if sys.platform == "darwin":
+        # Darwin lacks SC_AVPHYS_PAGES. Include reclaimable pages and
+        # use the real page size on Apple Silicon instead of assuming 4 KB.
+        import psutil
+        return int(psutil.virtual_memory().available)
     try:
         if sys.platform == "win32":
             class MEMORYSTATUSEX(ctypes.Structure):
