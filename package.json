@@ -126,7 +126,9 @@
       "icon": "build/icon.ico"
     },
     "mac": {
-      "target": "dmg",
+      "target": [{ "target": "dmg", "arch": ["arm64"] }],
+      "artifactName": "GeoStrix-${arch}.${ext}",
+      "category": "public.app-category.education",
       "icon": "build/icon.icns"
     },
     "linux": {

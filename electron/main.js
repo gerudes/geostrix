@@ -185,6 +185,10 @@ function startPythonSidecarOn() {
   // which drives the packaged app's files with the plain Electron binary (an installed copy refuses a DevTools port) and still needs the frozen engine
   const { path: frozenPath, use: useFrozen } = frozenSidecarPath({ platform: process.platform, resourcesPath: process.resourcesPath, packaged: app.isPackaged, override: process.env.GEOSTRIX_FROZEN_SIDECAR || "", exists: fs.existsSync });
 
+  if (app.isPackaged && process.platform === "darwin" && !useFrozen) {
+    dialog.showErrorBox("GeoStrix", "The bundled Python engine is missing. Reinstall GeoStrix from the DMG.");
+    return false;
+  }
   const cwd = path.join(__dirname, "../python-sidecar");
   const [cmd, args] = useFrozen
     ? [frozenPath, []]
@@ -220,7 +224,8 @@ function startPythonSidecarOn() {
 
   try {
     pySidecar = spawn(cmd, args, {
-      cwd: useFrozen ? path.dirname(frozenPath) : cwd,
+      cwd: useFrozen && process.platform === "darwin" ? app.getPath("userData")
+        : useFrozen ? path.dirname(frozenPath) : cwd,
       // TASKS.csv #321 (security review) — the sidecar now runs jobs that can hold gigabytes of RAM for
       // minutes, and 127.0.0.1 is reachable from anything on this machine, including web pages open in a
       // browser. A random per-launch secret, required on every request except /health, means only this
@@ -254,6 +259,12 @@ function blasThreadEnv() {
   const n = String(Math.max(1, Math.min(4, Math.floor(require("os").cpus().length / 2))));
   const env = {};
   ["OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"].forEach((k) => { if (!process.env[k]) env[k] = n; });
+  if (process.platform === "darwin") {
+    // Apple's Accelerate shares memory and cores with the renderer.
+    if (!process.env.VECLIB_MAXIMUM_THREADS) env.VECLIB_MAXIMUM_THREADS = n;
+    if (!process.env.NUMBA_NUM_THREADS) env.NUMBA_NUM_THREADS = n;
+    if (!process.env.NUMBA_CACHE_DIR) env.NUMBA_CACHE_DIR = path.join(app.getPath("userData"), "numba-cache", app.getVersion());
+  }
   return env;
 }
 function stopPythonSidecar() {

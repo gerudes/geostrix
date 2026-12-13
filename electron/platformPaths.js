@@ -24,12 +24,12 @@ function driveRoots({ platform = process.platform, exists = () => false, readdir
     }
     return drives.length ? drives : ["C:\\"];
   }
-  if (platform !== "linux") return ["/"];
+  if (platform !== "linux" && platform !== "darwin") return ["/"];
   const out = [];
   const add = (p) => { if (p && !out.includes(p)) out.push(p); };
   if (home && home !== "/") { try { if (exists(home)) add(home); } catch (_) { /* skip */ } }
   add("/");
-  for (const base of [user ? `/media/${user}` : "", user ? `/run/media/${user}` : "", "/mnt"]) {
+  for (const base of platform === "darwin" ? ["/Volumes"] : [user ? `/media/${user}` : "", user ? `/run/media/${user}` : "", "/mnt"]) {
     if (!base) continue;
     let names = [];
     try { names = readdir(base) || []; } catch (_) { continue; }
@@ -48,7 +48,7 @@ function mcpConfigEntry({ platform = process.platform, packaged = false, resourc
     const script = packaged ? join(resourcesPath, "mcp-bridge.ps1") : join(appPath, "electron", "mcp-bridge.ps1");
     return { command: "powershell.exe", args: ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], env: { GEOSTRIX_USER_DATA: userData }, copy: [] };
   }
-  if (platform === "linux" && packaged) {
+  if ((platform === "linux" || platform === "darwin") && packaged) {
     const dir = join(userData, "mcp-bridge");
     return {
       command: "node", args: [join(dir, "mcpBridgeCli.js")], env: { GEOSTRIX_USER_DATA: userData },
@@ -61,6 +61,7 @@ function mcpConfigEntry({ platform = process.platform, packaged = false, resourc
 // TASKS.csv #4092 phase 2 — the Linux beta has no update feed (no latest-linux.yml is published), so it does not look for one: the startup check is skipped and "Check for
 // Updates" says where a new version comes from instead of showing a 404. Windows (and anything else) is unchanged: { checks: true }.
 function updateSupport(platform) {
+  if (platform === "darwin") return { checks: false, message: "This Mac build uses manual updates. Install a verified GeoStrix DMG to update." };
   if (platform === "linux") return { checks: false, message: "Updates on Linux are manual in the beta: download the new version from the release page on GitHub." };
   return { checks: true, message: "" };
 }

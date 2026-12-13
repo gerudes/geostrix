@@ -105,6 +105,7 @@ checkBootloaderCompiled();
 
 const args = [
   "-m", "PyInstaller", "--noconfirm", "--onedir", "--name", "geostrix-sidecar",
+  ...(process.platform === "darwin" ? ["--target-architecture", "arm64"] : []),
   ...(buildRoot ? ["--distpath", distDir, "--workpath", workDir] : []), // #3445 (b)
   "--noupx", "--version-file", versionFile, // #456
   ...(fs.existsSync(path.join(sidecarDir, "..", "build", "icon.ico")) ? ["--icon", path.join(sidecarDir, "..", "build", "icon.ico")] : []), // #456

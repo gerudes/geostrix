@@ -213,7 +213,7 @@ test("sign-release.ps1 Get-LinuxBeta against a fake gh: success, a failed run, a
 });
 
 test("updates: Linux does not look for a feed that is not published (phase 2); Windows still checks", () => {
-  assert.equal(updateSupport("win32").checks, true); assert.equal(updateSupport("darwin").checks, true);
+  assert.equal(updateSupport("win32").checks, true); assert.equal(updateSupport("darwin").checks, false);
   const l = updateSupport("linux"); assert.equal(l.checks, false); assert.match(l.message, /manual/);
 });
 
