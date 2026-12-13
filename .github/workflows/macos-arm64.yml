@@ -1,0 +1,99 @@
+name: GeoStrix Apple Silicon
+on:
+  push:
+    branches: [feature/macos-arm64]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-arm64-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      VECLIB_MAXIMUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      NUMBA_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22
+          architecture: arm64
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.14"
+          architecture: arm64
+      - name: Verify native tools and test geological samples
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p process.arch)" = arm64
+          python -c 'import platform; assert platform.machine() == "arm64"'
+          npm ci
+          node --test test/macArm64.test.mjs test/waSample2342.test.mjs
+      - name: Install and validate geophysics
+        working-directory: python-sidecar
+        run: |
+          python -m venv venv
+          venv/bin/python -m pip install -r requirements.txt -c constraints.txt pyinstaller
+          venv/bin/python -m pip check
+          venv/bin/python -c 'from app.jobs import total_ram_bytes, available_ram_bytes; assert 0 < available_ram_bytes() <= total_ram_bytes()'
+          venv/bin/python tests/test_potential.py
+      - name: Freeze native engine
+        # As in linux.yml, the Windows antivirus bootloader rule does not apply.
+        env:
+          CI: ""
+        run: npm run build:sidecar
+      - name: Bundle the renderer
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build:web
+      - name: Build test DMG with local ad hoc signature
+        run: npx --no-install electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+      - name: Verify installed copy from disk image
+        run: |
+          hdiutil verify release/GeoStrix-arm64.dmg
+          mount="$RUNNER_TEMP/image"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" release/GeoStrix-arm64.dmg
+          app="$RUNNER_TEMP/Поле 1/GeoStrix.app"
+          mkdir -p "$(dirname "$app")"
+          ditto "$mount/GeoStrix.app" "$app"
+          hdiutil detach "$mount"
+          codesign --verify --deep --strict "$app"
+          exe="$app/Contents/MacOS/GeoStrix"
+          engine="$app/Contents/Resources/python-sidecar/geostrix-sidecar/geostrix-sidecar"
+          lipo "$exe" -verify_arch arm64
+          lipo "$engine" -verify_arch arm64
+          shasum -a 256 release/GeoStrix-arm64.dmg > release/SHA256SUMS.txt
+      # Preserve the verified image for QA even when a later functional test fails.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: GeoStrix-arm64-QA
+          path: |
+            release/GeoStrix-arm64.dmg
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Test installed engine and authenticated API
+        run: |
+          engine="$RUNNER_TEMP/Поле 1/GeoStrix.app/Contents/Resources/python-sidecar/geostrix-sidecar/geostrix-sidecar"
+          export GEOSTRIX_SIDECAR_TOKEN="$(python -c 'import secrets; print(secrets.token_hex())')"
+          echo "::add-mask::$GEOSTRIX_SIDECAR_TOKEN"
+          trap 'echo "::error::Engine check failed at line $LINENO"' ERR
+          "$engine" &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          python -u python-sidecar/tests/smoke_jobs.py 8765 "$GEOSTRIX_SIDECAR_TOKEN"
+          python-sidecar/venv/bin/python -u python-sidecar/tests/test_jobs_api.py 8765 "$GEOSTRIX_SIDECAR_TOKEN"
+          kill "$pid"
+          trap - EXIT
+          wait "$pid" || true
+      - name: Launch the copied app without developer flags
+        run: node scripts/smoke-linux.mjs --stay "$RUNNER_TEMP/Поле 1/GeoStrix.app/Contents/MacOS/GeoStrix" 20
+      - name: Exercise renderer, samples and frozen engine together
+        run: node scripts/smoke-linux.mjs "$RUNNER_TEMP/Поле 1/GeoStrix.app/Contents"

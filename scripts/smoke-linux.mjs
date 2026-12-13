@@ -38,6 +38,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
 function check(name, ok, detail = "") {
+  if (!ok && process.platform === "darwin" && process.env.GITHUB_ACTIONS) {
+    const message = (name + " " + detail).slice(0, 500).replaceAll("%", "%25").replace(/[\r\n]/g, " ");
+    console.log("::error::" + message);
+  }
   results.push({ name, ok: !!ok, detail: String(detail) });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  [${detail}]` : ""}`);
   return !!ok;
@@ -57,7 +61,7 @@ if (stay) {
   const exe = path.resolve(target);
   if (!existsSync(exe)) { check("the program exists", false, exe); finish(); }
   let log = "", exited = null;
-  const child = spawn(exe, sandboxOn ? ["--disable-gpu"] : ["--no-sandbox", "--disable-gpu"], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: "1" } });
+  const child = spawn(exe, process.platform === "darwin" ? [] : sandboxOn ? ["--disable-gpu"] : ["--no-sandbox", "--disable-gpu"], { stdio: ["ignore", "pipe", "pipe"], detached: true, env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: "1" } });
   child.stdout.on("data", (d) => { log += d; }); child.stderr.on("data", (d) => { log += d; });
   child.on("exit", (code, sig) => { exited = { code, sig }; });
   child.on("error", (e) => { exited = { code: -1, sig: String(e.message) }; });
@@ -92,17 +96,19 @@ if (stay) {
 
 // ---------- mode 1: drive the packaged files ----------
 const dir = path.resolve(target);
-const asar = path.join(dir, "resources", "app.asar");
-const frozen = path.join(dir, "resources", "python-sidecar", "geostrix-sidecar", process.platform === "win32" ? "geostrix-sidecar.exe" : "geostrix-sidecar"); // .exe only so the driver can be tried on a Windows PC
+const mac = process.platform === "darwin";
+const resources = path.join(dir, mac ? "Resources" : "resources");
+const asar = path.join(resources, "app.asar");
+const frozen = path.join(resources, "python-sidecar", "geostrix-sidecar", process.platform === "win32" ? "geostrix-sidecar.exe" : "geostrix-sidecar"); // .exe only so the driver can be tried on a Windows PC
 check("the package has app.asar", existsSync(asar), asar);
 check("the package carries the frozen Python engine", existsSync(frozen), frozen);
-const bin = ["geostrix", "GeoStrix"].map((n) => path.join(dir, n)).find((p) => existsSync(p));
+const bin = mac ? (existsSync(path.join(dir, "MacOS", "GeoStrix")) && "GeoStrix") : ["geostrix", "GeoStrix"].map((n) => path.join(dir, n)).find((p) => existsSync(p));
 check("the package has its program (geostrix)", !!bin, bin || `none in ${dir}: ${existsSync(dir) ? readdirSync(dir).slice(0, 20).join(" ") : "no folder"}`);
-check("the package keeps its bundled samples", existsSync(path.join(dir, "resources", "sample_data", "wa_uranium", "collars.csv")));
+check("the package keeps its bundled samples", existsSync(path.join(resources, "sample_data", "wa_uranium", "collars.csv")));
 // TASKS.csv #4092 — every file the main process loads from electron/ is in the package (see scripts/asar-contents.mjs)
 {
   const { packageProblems } = await import("./asar-contents.mjs"); // lazy: it needs @electron/asar (node_modules), which the install jobs' --stay mode does not have
-  const problems = existsSync(asar) ? packageProblems({ asarPath: asar, resourcesDir: path.join(dir, "resources"), repoDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") }) : ["no app.asar"];
+  const problems = existsSync(asar) ? packageProblems({ asarPath: asar, resourcesDir: resources, repoDir: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") }) : ["no app.asar"];
   check("the package holds every file the main process loads", problems.length === 0, problems.join("; "));
 }
 if (!existsSync(asar)) finish("nothing to launch");
@@ -113,7 +119,7 @@ const electronBin = createRequire(import.meta.url)("electron"); // the npm packa
 const env = { ...process.env, GEOSTRIX_FROZEN_SIDECAR: frozen };
 delete env.NODE_ENV; delete env.ELECTRON_RUN_AS_NODE; // "development" would load the Vite server; run-as-node would not start the app
 let appLog = "", appExit = null;
-const app = spawn(electronBin, ["--no-sandbox", "--disable-gpu", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage", asar, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`],
+const app = spawn(electronBin, [...(mac ? [] : ["--no-sandbox", "--disable-gpu", "--enable-unsafe-swiftshader", "--disable-dev-shm-usage"]), asar, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`],
   { stdio: ["ignore", "pipe", "pipe"], detached: true, env });
 app.stdout.on("data", (d) => { appLog += d; }); app.stderr.on("data", (d) => { appLog += d; });
 app.on("exit", (code, sig) => { appExit = { code, sig }; });
@@ -187,6 +193,7 @@ for (const label of Array.isArray(labels) ? labels : []) {
 await evSafe(`(() => { const b = document.querySelector(".ge-toolbar button[data-tier]"); b && b.click(); return true; })()`);
 
 // 3. the Linux code paths of the app itself
+if (mac) check("WebGL 2 context", await evSafe(`!!document.createElement("canvas").getContext("webgl2")`) === true);
 const drives = await evSafe(`window.desktop.fsListDrives()`);
 check("the Browser panel's roots: the home folder and /", drives?.ok && drives.drives.includes("/") && drives.drives.includes(os.homedir()), JSON.stringify(drives));
 const sampleRoot = await evSafe(`window.desktop.sampleDataPath()`);
@@ -238,7 +245,9 @@ check("no page error or console error", errors.length === 0, errors.slice(0, 6).
 
 // 6. the app quits when asked, and takes the engine with it
 let closed = false;
-try { const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); const b = await cdp(v.webSocketDebuggerUrl); await Promise.race([b.call("Browser.close").catch(() => {}), wait(5000)]); b.close(); closed = true; } catch (_) { /* below */ }
+// Closing the last window leaves an application running on macOS.
+if (mac) closed = app.kill("SIGTERM");
+else try { const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); const b = await cdp(v.webSocketDebuggerUrl); await Promise.race([b.call("Browser.close").catch(() => {}), wait(5000)]); b.close(); closed = true; } catch (_) { /* below */ }
 for (let i = 0; i < 20 && !appExit; i++) await wait(1000);
 check("the app quits when asked", closed && !!appExit, appExit ? `code ${appExit.code} ${appExit.sig || ""}` : "still running");
 let engineUp = true;
