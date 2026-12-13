@@ -49,10 +49,12 @@ jobs:
         env:
           CI: ""
         run: npm run build:sidecar
+      - name: Bundle the renderer
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build:web
       - name: Build test DMG with local ad hoc signature
-        run: |
-          npm run build:web
-          npx --no-install electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
+        run: npx --no-install electron-builder --mac dmg --arm64 --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false
       - name: Verify installed copy from disk image
         run: |
           hdiutil verify release/GeoStrix-arm64.dmg
