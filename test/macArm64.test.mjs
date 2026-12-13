@@ -1,10 +1,11 @@
 import test from "node:test";
+import path from "node:path";
 import assert from "node:assert/strict";
 import paths from "../electron/platformPaths.js";
 
 test("Mac uses the embedded engine even under a volume with spaces", () => {
   const resourcesPath = "/Volumes/Поле 1/GeoStrix.app/Contents/Resources";
-  const engine = resourcesPath + "/python-sidecar/geostrix-sidecar/geostrix-sidecar";
+  const engine = path.join(resourcesPath, "python-sidecar", "geostrix-sidecar", "geostrix-sidecar");
   const options = { platform: "darwin", packaged: true, resourcesPath, override: "/tmp/other" };
   assert.deepEqual(paths.frozenSidecarPath({ ...options, exists: p => p === engine }), { path: engine, use: true });
   assert.equal(paths.frozenSidecarPath(options).use, false);

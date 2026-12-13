@@ -38,6 +38,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const results = [];
 function check(name, ok, detail = "") {
+  if (!ok && process.platform === "darwin" && process.env.GITHUB_ACTIONS) {
+    const message = (name + " " + detail).slice(0, 500).replaceAll("%", "%25").replace(/[\r\n]/g, " ");
+    console.log("::error::" + message);
+  }
   results.push({ name, ok: !!ok, detail: String(detail) });
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  [${detail}]` : ""}`);
   return !!ok;
@@ -241,7 +245,9 @@ check("no page error or console error", errors.length === 0, errors.slice(0, 6).
 
 // 6. the app quits when asked, and takes the engine with it
 let closed = false;
-try { const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); const b = await cdp(v.webSocketDebuggerUrl); await Promise.race([b.call("Browser.close").catch(() => {}), wait(5000)]); b.close(); closed = true; } catch (_) { /* below */ }
+// Closing the last window leaves an application running on macOS.
+if (mac) closed = app.kill("SIGTERM");
+else try { const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); const b = await cdp(v.webSocketDebuggerUrl); await Promise.race([b.call("Browser.close").catch(() => {}), wait(5000)]); b.close(); closed = true; } catch (_) { /* below */ }
 for (let i = 0; i < 20 && !appExit; i++) await wait(1000);
 check("the app quits when asked", closed && !!appExit, appExit ? `code ${appExit.code} ${appExit.sig || ""}` : "still running");
 let engineUp = true;

@@ -282,7 +282,11 @@ test("the bridge copies lines both ways; with GeoStrix off it still answers, wit
 
 test("wiring: main (bridge mode, no lock, IPC from the main window only, menu, quit), preload, desktop.js, App.jsx; nothing in the startup bundle", () => {
   const m = read("../electron/main.js");
-  assert.ok(!/MCP_BRIDGE|--mcp-bridge/.test(m), "no switch on the application itself: a GUI exe gets no stdin (checked live)");
+  // Windows GUI executables get no stdin. Only the installed Mac app can inherit the client's pipes.
+  const switches = read("../electron/main.js").split("\n").filter(line => /MCP_BRIDGE|--mcp-bridge/.test(line));
+  assert.deepEqual(switches.map(line => line.trim()), [
+    'if (process.platform === "darwin" && app.isPackaged && process.argv.includes("--mcp-bridge")) {',
+  ]);
   // TASKS.csv #4092 — the entry is chosen in electron/platformPaths.js: outside Windows and an installed Linux copy it is still GeoStrix run as Node on the bridge file
   assert.match(read("../electron/platformPaths.js"), /return \{ command: execPath, args: \[join\(appPath, "electron", "mcpBridgeCli\.js"\)\], env: \{ ELECTRON_RUN_AS_NODE: "1", GEOSTRIX_USER_DATA: userData \}, copy: \[\] \};/);
   assert.match(m, /const fromMainWindow = \(e\) => !!mainWindow && !mainWindow\.isDestroyed\(\) && e\.sender === mainWindow\.webContents;/);

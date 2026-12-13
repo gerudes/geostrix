@@ -125,5 +125,9 @@ test("#3964 the tool list ships beside the bridge; #3925's decisions kept", () =
   assert.match(ps, /Join-Path \$UserData 'mcp\\endpoint\.json'/, "the endpoint file as it is");
   assert.match(ps, /"GEOSTRIX-MCP \$\(\$ep\.token\)"/, "the per-launch token as it is");
   assert.doesNotMatch(ps, /Invoke-WebRequest|Net\.WebClient|TcpClient|Start-Process/, "nothing on the network, nothing started");
-  assert.doesNotMatch(read("../electron/main.js"), /--mcp-bridge/);
+  // Windows GUI executables get no stdin. Only the installed Mac app can inherit the client's pipes.
+  const switches = read("../electron/main.js").split("\n").filter(line => /MCP_BRIDGE|--mcp-bridge/.test(line));
+  assert.deepEqual(switches.map(line => line.trim()), [
+    'if (process.platform === "darwin" && app.isPackaged && process.argv.includes("--mcp-bridge")) {',
+  ]);
 });
