@@ -87,7 +87,7 @@ jobs:
           pid=$!
           trap 'kill "$pid" || true' EXIT
           python -u python-sidecar/tests/smoke_jobs.py 8765 "$GEOSTRIX_SIDECAR_TOKEN"
-          python python-sidecar/tests/test_jobs_api.py 8765 "$GEOSTRIX_SIDECAR_TOKEN"
+          python-sidecar/venv/bin/python -u python-sidecar/tests/test_jobs_api.py 8765 "$GEOSTRIX_SIDECAR_TOKEN"
           kill "$pid"
           trap - EXIT
           wait "$pid" || true
